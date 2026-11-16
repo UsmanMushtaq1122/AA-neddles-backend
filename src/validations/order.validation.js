@@ -1,4 +1,5 @@
 const Joi = require("joi");
+const { metaTrackingSchema } = require("./common.validation");
 
 const createOrderSchema = Joi.object({
   items: Joi.array()
@@ -29,6 +30,7 @@ const createOrderSchema = Joi.object({
   couponCode: Joi.string().allow("", null),
   mobileNumber: Joi.string().allow("", null),
   cardLast4: Joi.string().allow("", null),
+  metaTracking: metaTrackingSchema,
 });
 
 module.exports = { createOrderSchema };

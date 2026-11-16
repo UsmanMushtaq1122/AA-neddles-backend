@@ -4,6 +4,7 @@ const logger = require("../config/logger");
 const { runInventoryAlert } = require("./inventoryAlert.job");
 const { runNewsletterJob } = require("./newsletter.job");
 const { checkPendingOrders } = require("./orderReminder.job");
+const { runMetaConversionJob } = require("./metaConversion.job");
 
 const scheduledJobs = [];
 
@@ -26,6 +27,7 @@ function startJobs() {
   scheduleCron(env.LOW_STOCK_CRON, () => runInventoryAlert({ scheduled: true }), "low-stock alert");
   scheduleCron(env.NEWSLETTER_CRON, () => runNewsletterJob({ scheduled: true }), "newsletter dispatch");
   scheduleCron(env.ORDER_REMINDER_CRON, () => checkPendingOrders(), "order reminder");
+  scheduleCron("* * * * *", () => runMetaConversionJob({ scheduled: true }), "Meta CAPI outbox");
 
   return scheduledJobs;
 }

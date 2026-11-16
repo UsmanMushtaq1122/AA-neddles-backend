@@ -2,6 +2,7 @@ const prisma = require("../config/db");
 const AppError = require("../utils/AppError");
 const crypto = require("crypto");
 const newsletterService = require("../services/newsletter.service");
+const metaConversionsService = require("../services/metaConversions.service");
 
 exports.getAll = async (req, res, next) => {
   try {
@@ -12,7 +13,7 @@ exports.getAll = async (req, res, next) => {
 
 exports.subscribe = async (req, res, next) => {
   try {
-    const { email, name } = req.body;
+    const { email, name, metaTracking } = req.body;
     if (!email) throw new AppError("Email is required", 400);
     const existing = await prisma.newsletterSubscriber.findUnique({ where: { email } });
     if (existing) {
@@ -21,14 +22,48 @@ exports.subscribe = async (req, res, next) => {
           where: { email },
           data: { isActive: true, unsubscribedAt: null },
         });
-        return res.json({ success: true, data: updated });
+        const metaEventId = metaTracking?.marketingConsent === true
+          ? await metaConversionsService.queueLeadEventSafely({
+            email,
+            name,
+            sourcePath: "/",
+            requestContext: {
+              ip: req.ip,
+              userAgent: req.get("user-agent"),
+              sourceUrl: metaTracking.sourceUrl,
+              fbp: metaTracking.fbp,
+              fbc: metaTracking.fbc,
+            },
+          })
+          : null;
+        return res.json({
+          success: true,
+          data: { ...updated, ...(metaEventId ? { metaEventId } : {}) },
+        });
       }
       return res.json({ success: true, data: existing, message: "Already subscribed" });
     }
     const subscriber = await prisma.newsletterSubscriber.create({
       data: { email, name, unsubscribeToken: crypto.randomBytes(24).toString("hex") },
     });
-    res.status(201).json({ success: true, data: subscriber });
+    const metaEventId = metaTracking?.marketingConsent === true
+      ? await metaConversionsService.queueLeadEventSafely({
+        email,
+        name,
+        sourcePath: "/",
+        requestContext: {
+          ip: req.ip,
+          userAgent: req.get("user-agent"),
+          sourceUrl: metaTracking.sourceUrl,
+          fbp: metaTracking.fbp,
+          fbc: metaTracking.fbc,
+        },
+      })
+      : null;
+    res.status(201).json({
+      success: true,
+      data: { ...subscriber, ...(metaEventId ? { metaEventId } : {}) },
+    });
   } catch (error) { next(error); }
 };
 

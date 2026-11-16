@@ -9,6 +9,9 @@ const env = {
   JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || "15m",
   JWT_REFRESH_EXPIRES_IN: process.env.JWT_REFRESH_EXPIRES_IN || "30d",
   GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID?.trim() || "",
+  META_PIXEL_ID: process.env.META_PIXEL_ID?.trim() || "",
+  META_ACCESS_TOKEN: process.env.META_ACCESS_TOKEN?.trim() || "",
+  META_API_VERSION: process.env.META_API_VERSION?.trim() || "",
   FRONTEND_URL: process.env.FRONTEND_URL || (process.env.NODE_ENV === "production" ? "https://aaneedles.com" : "http://localhost:3000"),
   ADMIN_URL: process.env.ADMIN_URL || (process.env.NODE_ENV === "production" ? "https://aa-needles-admin.vercel.app" : "http://localhost:3001"),
   SMTP_HOST: process.env.SMTP_HOST,
@@ -52,6 +55,20 @@ if (!env.DATABASE_URL) {
 if (env.GOOGLE_CLIENT_ID && !/^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(env.GOOGLE_CLIENT_ID)) {
   throw new Error("FATAL: GOOGLE_CLIENT_ID must be a valid Google OAuth web client ID.");
 }
+
+if (env.META_PIXEL_ID && !/^\d+$/.test(env.META_PIXEL_ID)) {
+  throw new Error("FATAL: META_PIXEL_ID must contain only digits.");
+}
+
+if (env.META_API_VERSION && !/^v\d+\.\d+$/.test(env.META_API_VERSION)) {
+  throw new Error("FATAL: META_API_VERSION must use the format vNN.N.");
+}
+
+const metaConfigValues = [env.META_PIXEL_ID, env.META_ACCESS_TOKEN, env.META_API_VERSION];
+if (metaConfigValues.some(Boolean) && metaConfigValues.some((value) => !value)) {
+  console.warn("WARNING: Meta Conversions API requires META_PIXEL_ID, META_ACCESS_TOKEN, and META_API_VERSION together; CAPI will remain disabled until all are configured.");
+}
+env.META_CAPI_ENABLED = metaConfigValues.every(Boolean);
 
 if (!env.CLOUDINARY_CLOUD_NAME) {
   throw new Error("FATAL: CLOUDINARY_CLOUD_NAME must be set in environment variables.");

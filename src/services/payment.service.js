@@ -2,6 +2,7 @@ const prisma = require("../config/db");
 const crypto = require("crypto");
 const pagination = require("../utils/pagination");
 const AppError = require("../utils/AppError");
+const metaConversionsService = require("./metaConversions.service");
 
 exports.createPayment = async ({ orderId, amount, paymentMethod, customerId }) => {
   const order = await prisma.order.findUnique({ where: { id: orderId } });
@@ -38,36 +39,68 @@ exports.verifyPayment = async (paymentId, adminUser) => {
     throw new AppError("Only admins can verify payments", 403);
   }
 
-  const payment = await prisma.payment.findUnique({ where: { id: paymentId } });
-  if (!payment) throw new AppError("Payment not found", 404);
-
-  if (payment.status !== "PENDING") {
-    throw new AppError("Payment is not in a pending state", 400);
-  }
+  const paymentSnapshot = await prisma.payment.findUnique({ where: { id: paymentId } });
+  if (!paymentSnapshot) throw new AppError("Payment not found", 404);
 
   const gatewayResponse = {
     verifiedBy: adminUser.id,
-    gateway: payment.paymentMethod,
-    transactionId: payment.transactionId,
+    gateway: paymentSnapshot.paymentMethod,
+    transactionId: paymentSnapshot.transactionId,
     status: "success",
     verifiedAt: new Date().toISOString(),
   };
 
-  const updatedPayment = await prisma.$transaction(async (tx) => {
-    const p = await tx.payment.update({
-      where: { id: paymentId },
+  const verification = await prisma.$transaction(async (tx) => {
+    const claimed = await tx.payment.updateMany({
+      where: { id: paymentId, status: "PENDING" },
       data: { status: "COMPLETED", gatewayResponse },
     });
 
-    await tx.order.update({
+    if (!claimed.count) {
+      const current = await tx.payment.findUnique({
+        where: { id: paymentId },
+        include: { order: { select: { metaPurchaseEventId: true } } },
+      });
+      if (!current) throw new AppError("Payment not found", 404);
+      if (current.status !== "COMPLETED") {
+        throw new AppError("Payment is not in a pending state", 400);
+      }
+      const { order, ...currentPayment } = current;
+      return { payment: currentPayment, metaPurchaseEventId: order.metaPurchaseEventId };
+    }
+
+    const payment = await tx.payment.findUnique({ where: { id: paymentId } });
+    const order = await tx.order.update({
       where: { id: payment.orderId },
       data: { status: "CONFIRMED", paymentStatus: "PAID" },
+      include: {
+        items: { include: { product: { include: { category: true } } } },
+        customer: true,
+      },
     });
 
-    return p;
+    let metaPurchaseEventId = order.metaPurchaseEventId;
+    if (order.paymentMethod !== "COD" && order.metaTrackingConsent && !metaPurchaseEventId) {
+      metaPurchaseEventId = crypto.randomUUID();
+      await tx.order.update({
+        where: { id: order.id },
+        data: {
+          metaPurchaseEventId,
+          metaPurchaseEventTime: Math.floor(Date.now() / 1000),
+        },
+      });
+    }
+
+    return { payment, metaPurchaseEventId };
   });
 
-  return updatedPayment;
+  if (verification.metaPurchaseEventId) {
+    metaConversionsService.queuePurchaseEventSafely(verification.payment.orderId);
+  }
+  return {
+    ...verification.payment,
+    ...(verification.metaPurchaseEventId ? { metaPurchaseEventId: verification.metaPurchaseEventId } : {}),
+  };
 };
 
 exports.getPaymentByOrder = async (orderId, user) => {
@@ -173,4 +206,3 @@ exports.refundPayment = async (paymentId, { amount, reason }, user = {}) => {
 
   return updatedPayment;
 };
-

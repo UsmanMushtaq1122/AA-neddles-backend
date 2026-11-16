@@ -1,5 +1,6 @@
 const prisma = require("../config/db");
 const AppError = require("../utils/AppError");
+const metaConversionsService = require("../services/metaConversions.service");
 
 exports.getAll = async (req, res, next) => {
   try {
@@ -21,14 +22,33 @@ exports.getById = async (req, res, next) => {
 
 exports.create = async (req, res, next) => {
   try {
-    const { name, email, phone, subject, message: msgText } = req.body;
+    const { name, email, phone, subject, message: msgText, metaTracking } = req.body;
     if (!name || !email || !subject || !msgText) {
       throw new AppError("Name, email, subject, and message are required", 400);
     }
     const message = await prisma.contactMessage.create({
       data: { name, email, phone, subject, message: msgText },
     });
-    res.status(201).json({ success: true, data: message });
+    const metaEventId = metaTracking?.marketingConsent === true
+      ? await metaConversionsService.queueLeadEventSafely({
+        email,
+        phone,
+        name,
+        eventName: "Contact",
+        sourcePath: "/contact",
+        requestContext: {
+          ip: req.ip,
+          userAgent: req.get("user-agent"),
+          sourceUrl: metaTracking.sourceUrl,
+          fbp: metaTracking.fbp,
+          fbc: metaTracking.fbc,
+        },
+      })
+      : null;
+    res.status(201).json({
+      success: true,
+      data: { ...message, ...(metaEventId ? { metaEventId } : {}) },
+    });
   } catch (error) { next(error); }
 };
 

@@ -29,7 +29,14 @@ exports.getOrderById = async (req, res, next) => {
 
 exports.createOrder = async (req, res, next) => {
   try {
-    const result = await orderService.createOrder(req.body, req.user);
+    const metaTracking = req.body.metaTracking || {};
+    const result = await orderService.createOrder(req.body, req.user, {
+      ip: req.ip,
+      userAgent: req.get("user-agent")?.slice(0, 1000),
+      sourceUrl: metaTracking.sourceUrl,
+      fbp: metaTracking.marketingConsent === true ? metaTracking.fbp : undefined,
+      fbc: metaTracking.marketingConsent === true ? metaTracking.fbc : undefined,
+    });
     res.status(201).json({ success: true, data: result });
   } catch (error) {
     next(error);

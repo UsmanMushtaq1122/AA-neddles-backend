@@ -4,6 +4,7 @@ const pagination = require("../utils/pagination");
 const AppError = require("../utils/AppError");
 const logger = require("../config/logger");
 const orderEmailService = require("./orderEmail.service");
+const metaConversionsService = require("./metaConversions.service");
 
 const VALID_TRANSITIONS = {
   PENDING: ["CONFIRMED", "CANCELLED"],
@@ -16,6 +17,17 @@ const VALID_TRANSITIONS = {
   CANCELLED: [],
   RETURNED: [],
 };
+
+function withoutMetaTrackingContext(order) {
+  const publicOrder = { ...order };
+  delete publicOrder.metaTrackingConsent;
+  delete publicOrder.metaFbp;
+  delete publicOrder.metaFbc;
+  delete publicOrder.metaClientIpAddress;
+  delete publicOrder.metaClientUserAgent;
+  delete publicOrder.metaPurchaseEventTime;
+  return publicOrder;
+}
 
 exports.getAllOrders = async (query) => {
   const { page = 1, limit = 10, status } = query;
@@ -36,7 +48,12 @@ exports.getAllOrders = async (query) => {
     prisma.order.count({ where }),
   ]);
 
-  return { orders, total, page: parseInt(page), totalPages: Math.ceil(total / take) };
+  return {
+    orders: orders.map(withoutMetaTrackingContext),
+    total,
+    page: parseInt(page),
+    totalPages: Math.ceil(total / take),
+  };
 };
 
 exports.getOrdersByCustomer = async (customerId, query) => {
@@ -57,7 +74,12 @@ exports.getOrdersByCustomer = async (customerId, query) => {
     prisma.order.count({ where }),
   ]);
 
-  return { orders, total, page: parseInt(page), totalPages: Math.ceil(total / take) };
+  return {
+    orders: orders.map(withoutMetaTrackingContext),
+    total,
+    page: parseInt(page),
+    totalPages: Math.ceil(total / take),
+  };
 };
 
 exports.getOrderById = async (id, user) => {
@@ -72,13 +94,13 @@ exports.getOrderById = async (id, user) => {
   }
 
   return {
-    ...order,
+    ...withoutMetaTrackingContext(order),
     validTransitions: VALID_TRANSITIONS[order.status] || [],
   };
 };
 
-exports.createOrder = async (orderData, user) => {
-  const { items, shippingAddress, paymentMethod, couponCode, deliveryMethod } = orderData;
+exports.createOrder = async (orderData, user, requestContext = {}) => {
+  const { items, shippingAddress, paymentMethod, couponCode, deliveryMethod, metaTracking } = orderData;
 
   const customer = await prisma.customer.findUnique({ where: { id: user.customerId } });
   if (!customer) throw new AppError("Customer profile not found", 404);
@@ -156,7 +178,17 @@ exports.createOrder = async (orderData, user) => {
   // FIX #1: Generate unique orderNumber before creating the order
   const orderNumber = `ORD-${Date.now()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
   const transactionId = `TXN_${crypto.randomBytes(12).toString("hex").toUpperCase()}`;
-  const isOnlinePayment = ["card", "easypaisa", "jazzcash", "CARD", "EASYPAISA", "JAZZCASH"].includes(paymentMethod);
+  const hasMarketingConsent = metaTracking?.marketingConsent === true;
+  const purchaseEventId = isCOD && hasMarketingConsent ? crypto.randomUUID() : null;
+  const purchaseEventTime = purchaseEventId ? Math.floor(Date.now() / 1000) : null;
+  const tracking = hasMarketingConsent
+    ? {
+      ...requestContext,
+      sourceUrl: metaTracking.sourceUrl,
+      fbp: metaTracking.fbp,
+      fbc: metaTracking.fbc,
+    }
+    : {};
 
   const orderAndPayment = await prisma.$transaction(async (tx) => {
     for (const item of items) {
@@ -190,9 +222,17 @@ exports.createOrder = async (orderData, user) => {
         discount: parseFloat(discountAmount.toFixed(2)),
         codFee: parseFloat(codFee.toFixed(2)),
         total: parseFloat(total.toFixed(2)),
+        metaTrackingConsent: hasMarketingConsent,
+        ...(hasMarketingConsent ? { metaFbp: tracking.fbp || null, metaFbc: tracking.fbc || null } : {}),
+        ...(hasMarketingConsent ? {
+          metaClientIpAddress: tracking.ip || null,
+          metaClientUserAgent: tracking.userAgent || null,
+        } : {}),
+        metaPurchaseEventId: purchaseEventId,
+        metaPurchaseEventTime: purchaseEventTime,
         items: { create: orderItems },
       },
-      include: { items: { include: { product: true } }, customer: true },
+      include: { items: { include: { product: { include: { category: true } } } }, customer: true },
     });
 
     const createdPayment = await tx.payment.create({
@@ -205,31 +245,6 @@ exports.createOrder = async (orderData, user) => {
       },
     });
 
-    // For online payments, auto-process inside the same transaction
-    if (isOnlinePayment) {
-      const gatewayResponse = {
-        gateway: paymentMethod.toUpperCase(),
-        transactionId,
-        status: "success",
-        processedAt: new Date().toISOString(),
-        ...(orderData.mobileNumber ? { mobileNumber: orderData.mobileNumber } : {}),
-        ...(orderData.cardLast4 ? { cardLast4: orderData.cardLast4 } : {}),
-      };
-
-      await tx.payment.update({
-        where: { id: createdPayment.id },
-        data: { status: "COMPLETED", gatewayResponse },
-      });
-      await tx.order.update({
-        where: { id: createdOrder.id },
-        data: { paymentStatus: "PAID" },
-      });
-
-      createdPayment.status = "COMPLETED";
-      createdPayment.gatewayResponse = gatewayResponse;
-      createdOrder.paymentStatus = "PAID";
-    }
-
     if (couponCode) {
       await tx.coupon.update({
         where: { code: couponCode },
@@ -241,6 +256,10 @@ exports.createOrder = async (orderData, user) => {
   });
 
   const { order, payment } = orderAndPayment;
+
+  if (order.metaPurchaseEventId) {
+    metaConversionsService.queuePurchaseEventSafely(order.id);
+  }
 
   // Send Order Confirmation Email via central orderEmailService
   const emailResult = await orderEmailService.sendOrderConfirmation(order);
@@ -257,7 +276,7 @@ exports.createOrder = async (orderData, user) => {
     changedByRole: "CUSTOMER",
   });
 
-  return { ...order, payment, emailStatus };
+  return { ...withoutMetaTrackingContext(order), payment, emailStatus };
 };
 
 exports.updateOrderStatus = async (id, status, user = {}, payload = {}) => {
@@ -408,7 +427,7 @@ exports.updateOrderStatus = async (id, status, user = {}, payload = {}) => {
   });
 
   return {
-    ...updatedOrder,
+    ...withoutMetaTrackingContext(updatedOrder),
     statusHistory: updatedHistory || updatedOrder.statusHistory,
     emailStatus: emailResult.ok ? "accepted" : "failed",
     validTransitions: VALID_TRANSITIONS[targetStatus] || [],
@@ -433,7 +452,7 @@ exports.updateOrderNotes = async (id, internalNotes, user = {}) => {
     changedByRole: user?.role || "ADMIN",
   });
 
-  return updated;
+  return withoutMetaTrackingContext(updated);
 };
 
 exports.updateOrderTracking = async (id, trackingData, user = {}) => {
@@ -462,7 +481,7 @@ exports.updateOrderTracking = async (id, trackingData, user = {}) => {
     changedByRole: user?.role || "ADMIN",
   });
 
-  return updated;
+  return withoutMetaTrackingContext(updated);
 };
 
 exports.trackOrder = async (orderNumber) => {

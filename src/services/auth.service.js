@@ -526,6 +526,7 @@ exports.socialLogin = async ({ provider, credential }) => {
     where: { email },
     include: { customer: true },
   });
+  let isNewUser = false;
 
   if (!user) {
     const randomPassword = crypto.randomBytes(32).toString("hex");
@@ -547,6 +548,7 @@ exports.socialLogin = async ({ provider, credential }) => {
         });
         return newUser;
       });
+      isNewUser = true;
     } catch (err) {
       if (err.code !== "P2002") throw err;
       user = await prisma.user.findUnique({
@@ -576,5 +578,6 @@ exports.socialLogin = async ({ provider, credential }) => {
     user: { id: user.id, email: user.email, name: user.name, role: user.role },
     token,
     refreshToken,
+    isNewUser,
   };
 };

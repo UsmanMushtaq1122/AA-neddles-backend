@@ -10,6 +10,13 @@ const booleanField = () => Joi.boolean();
 const numberField = () => Joi.number();
 const positiveNumber = () => Joi.number().positive();
 
+const metaTrackingSchema = Joi.object({
+  marketingConsent: Joi.boolean().required(),
+  fbp: Joi.string().max(500),
+  fbc: Joi.string().max(500),
+  sourceUrl: Joi.string().uri().max(2048),
+});
+
 const bannerSchema = Joi.object({
   title: Joi.string().max(200).required(),
   subtitle: Joi.string().max(300).allow("", null),
@@ -48,6 +55,7 @@ const contactSchema = Joi.object({
   phone: Joi.string().max(20).allow("", null),
   subject: Joi.string().max(200).required(),
   message: Joi.string().max(5000).required(),
+  metaTracking: metaTrackingSchema,
 });
 
 const contactUpdateSchema = Joi.object({
@@ -57,6 +65,7 @@ const contactUpdateSchema = Joi.object({
 
 const newsletterSchema = Joi.object({
   email: Joi.string().email().required(),
+  metaTracking: metaTrackingSchema,
 });
 
 const newsletterUpdateSchema = Joi.object({
@@ -263,4 +272,5 @@ module.exports = {
   orderTrackingSchema,
   editorialSchema,
   editorialUpdateSchema,
+  metaTrackingSchema,
 };

@@ -41,6 +41,13 @@ enum PaymentStatus {
   PARTIALLY_REFUNDED
 }
 
+enum MetaConversionStatus {
+  PENDING
+  PROCESSING
+  SENT
+  FAILED
+}
+
 enum ProductStatus {
   ACTIVE
   DRAFT
@@ -194,10 +201,18 @@ model Order {
   notes           String?
   internalNotes   String?
   statusHistory   Json        @default("[]")
+  metaTrackingConsent Boolean @default(false)
+  metaFbp         String?
+  metaFbc         String?
+  metaClientIpAddress String?
+  metaClientUserAgent String?
+  metaPurchaseEventId String? @unique
+  metaPurchaseEventTime Int?
   customerId      String
   customer        Customer    @relation(fields: [customerId], references: [id], onDelete: Restrict)
   items           OrderItem[]
   payments        Payment[]
+  metaEvents      MetaConversionEvent[]
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
 
@@ -209,6 +224,27 @@ model Order {
   @@index([customerId, createdAt])
   @@index([paymentStatus])
   @@index([paymentStatus, status])
+}
+
+model MetaConversionEvent {
+  id              String               @id @default(cuid())
+  eventId         String               @unique
+  eventName       String
+  eventTime       Int
+  eventSourceUrl  String?
+  payload         Json
+  status          MetaConversionStatus @default(PENDING)
+  attempts        Int                  @default(0)
+  nextAttemptAt   DateTime             @default(now())
+  lastError       String?
+  sentAt          DateTime?
+  orderId         String?
+  order           Order?               @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  @@unique([orderId, eventName])
+  @@index([status, nextAttemptAt])
 }
 
 model OrderItem {
