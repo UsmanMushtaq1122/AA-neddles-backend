@@ -201,7 +201,11 @@ const settingsUpdateSchema = Joi.object({
   value: Joi.any().required(),
 });
 
-const settingsBulkUpdateSchema = Joi.object().min(1).unknown(true);
+const settingsBulkUpdateSchema = Joi.object({
+  contactEmail: Joi.string().trim().email().max(254),
+  contactPhone: Joi.string().trim().min(1).max(50),
+  address: Joi.string().trim().min(1).max(1000),
+}).min(1).unknown(true);
 
 const orderStatusSchema = Joi.object({
   status: Joi.string().valid("PENDING", "CONFIRMED", "PROCESSING", "QUALITY_CHECK", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED", "RETURNED").required(),

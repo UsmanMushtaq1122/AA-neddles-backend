@@ -18,17 +18,22 @@ Backend API for Needles e-commerce platform built with Node.js, Express, Prisma,
    Graph API version. Replace the example placeholders; do not commit the real
    access token.
 
-3. Run database migrations:
+3. Generate the Prisma client:
+   ```bash
+   npm run prisma:generate
+   ```
+
+4. Run database migrations:
    ```bash
    npm run prisma:migrate
    ```
 
-4. Seed the database:
+5. Seed the database:
    ```bash
    npm run seed
    ```
 
-5. Start the development server:
+6. Start the development server:
    ```bash
    npm run dev
    ```
