@@ -541,7 +541,7 @@ exports.updateProduct = async (id, data, file) => {
 
   try {
     const updated = await prisma.product.update({ where: { id }, data: updateData, include: { category: true } });
-    return mapProductAttributes(updated);
+    return mapProduct(updated);
   } catch (err) {
     if (err.code === "P2002") {
       throw new AppError("This product already exists.", 409);

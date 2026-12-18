@@ -85,17 +85,24 @@ describe("product pricing data flow", () => {
     prisma.product.findFirst.mockResolvedValue(null);
     prisma.product.update.mockResolvedValue({
       ...existing,
+      price: "7999",
+      compareAtPrice: "15000",
+      costPrice: "6500",
+    });
+
+    const updatedProduct = await productService.updateProduct("product-id", {
       price: 7999,
       compareAtPrice: 15000,
       costPrice: 6500,
     });
 
-    await productService.updateProduct("product-id", {
-      price: 7999,
-      compareAtPrice: 15000,
-      costPrice: 6500,
-    });
-
+    expect(updatedProduct).toEqual(
+      expect.objectContaining({
+        price: 7999,
+        compareAtPrice: 15000,
+        costPrice: 6500,
+      })
+    );
     expect(prisma.product.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: "product-id" },
