@@ -196,6 +196,13 @@ function prepareDescriptionSections(value) {
   return normalized;
 }
 
+function parseOptionalPrice(value) {
+  if (value === undefined || value === null) return value;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) throw new AppError("Invalid price value", 400);
+  return parsed;
+}
+
 function mapProductAttributes(product) {
   const sizes = normalizeStringArray(product.sizes);
   return {
@@ -250,16 +257,23 @@ const mapProduct = (product) => {
     categoryLabel = product.category.slug || product.category.name || "Pret";
   }
 
-  const productPrice = parseFloat(product.price) || 0;
-  const productCompareAt = product.compareAtPrice ? parseFloat(product.compareAtPrice) : null;
-  const salePrice = productCompareAt && productCompareAt > productPrice ? productPrice : null;
-  const displayPrice = salePrice ? productCompareAt : productPrice;
+  const parsedPrice = Number(product.price);
+  const productPrice = Number.isFinite(parsedPrice) ? parsedPrice : 0;
+  const parsedCompareAtPrice =
+    product.compareAtPrice == null ? null : Number(product.compareAtPrice);
+  const productCompareAt =
+    Number.isFinite(parsedCompareAtPrice) ? parsedCompareAtPrice : null;
+  const parsedCostPrice = product.costPrice == null ? null : Number(product.costPrice);
+  const productCostPrice = Number.isFinite(parsedCostPrice) ? parsedCostPrice : null;
+  const salePrice =
+    productCompareAt !== null && productCompareAt > productPrice ? productPrice : null;
 
   return {
     ...productAttributes,
     title,
-    price: displayPrice,
+    price: productPrice,
     compareAtPrice: productCompareAt,
+    costPrice: productCostPrice,
     salePrice,
     images,
     tags,
@@ -423,8 +437,8 @@ exports.createProduct = async (data, file) => {
     description: data.description,
     shortDescription: data.shortDescription,
     price: parseFloat(data.price),
-    compareAtPrice: data.compareAtPrice ? parseFloat(data.compareAtPrice) : undefined,
-    costPrice: data.costPrice ? parseFloat(data.costPrice) : undefined,
+    compareAtPrice: parseOptionalPrice(data.compareAtPrice),
+    costPrice: parseOptionalPrice(data.costPrice),
     stock: parseInt(data.stock) || 0,
     lowStockThreshold: parseInt(data.lowStockThreshold) || 5,
     sku,
@@ -488,8 +502,8 @@ exports.updateProduct = async (id, data, file) => {
     if (!isFinite(parsedPrice)) throw new AppError("Invalid price value", 400);
     updateData.price = parsedPrice;
   }
-  if (data.compareAtPrice !== undefined) updateData.compareAtPrice = parseFloat(data.compareAtPrice);
-  if (data.costPrice !== undefined) updateData.costPrice = parseFloat(data.costPrice);
+  if (data.compareAtPrice !== undefined) updateData.compareAtPrice = parseOptionalPrice(data.compareAtPrice);
+  if (data.costPrice !== undefined) updateData.costPrice = parseOptionalPrice(data.costPrice);
   if (data.stock !== undefined) {
     const parsedStock = parseInt(data.stock);
     if (parsedStock < 0) throw new AppError("Stock cannot be negative", 400);

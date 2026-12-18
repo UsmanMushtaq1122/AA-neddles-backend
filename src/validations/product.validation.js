@@ -15,9 +15,9 @@ const priceField = Joi.number().positive().messages({
   "any.required": REQUIRED_FIELD,
 });
 
-const optionalPriceField = Joi.number().positive().allow(null).messages({
+const optionalPriceField = Joi.number().min(0).allow(null).messages({
   "number.base": "Invalid price value entered.",
-  "number.positive": "Price must be greater than 0.",
+  "number.min": "Price cannot be negative.",
 });
 
 const stockField = Joi.number().integer().min(0).messages({

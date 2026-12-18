@@ -75,3 +75,33 @@ describe("product detailed description validation", () => {
     expect(error).toBeDefined();
   });
 });
+
+describe("product pricing validation", () => {
+  test("accepts independent selling, compare-at, and cost prices", () => {
+    const { error, value } = createProductSchema.validate({
+      name: "Priced product",
+      price: "7999",
+      compareAtPrice: "15000",
+      costPrice: "6500",
+      stock: "2",
+      categoryId: "category-id",
+    });
+
+    expect(error).toBeUndefined();
+    expect(value.price).toBe(7999);
+    expect(value.compareAtPrice).toBe(15000);
+    expect(value.costPrice).toBe(6500);
+  });
+
+  test("allows zero or null optional prices without conflating them", () => {
+    const { error, value } = updateProductSchema.validate({
+      name: "Priced product",
+      compareAtPrice: "0",
+      costPrice: null,
+    });
+
+    expect(error).toBeUndefined();
+    expect(value.compareAtPrice).toBe(0);
+    expect(value.costPrice).toBeNull();
+  });
+});
