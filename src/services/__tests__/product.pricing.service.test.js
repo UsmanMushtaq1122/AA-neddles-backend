@@ -116,6 +116,42 @@ describe("product pricing data flow", () => {
     );
   });
 
+  test("updates prices while persisting product status as the database text value", async () => {
+    const existing = {
+      id: "product-id",
+      name: "Sample product",
+      slug: "custom-existing-slug",
+      sku: "SAMPLE-1",
+      status: "active",
+      price: 100,
+      compareAtPrice: 200,
+      costPrice: 50,
+    };
+    prisma.product.findUnique
+      .mockResolvedValueOnce(existing)
+      .mockResolvedValueOnce(null);
+    prisma.product.findFirst.mockResolvedValue(null);
+    prisma.product.update.mockResolvedValue({
+      ...existing,
+      price: 7999,
+      status: "active",
+    });
+
+    const updatedProduct = await productService.updateProduct("product-id", {
+      name: "Sample product",
+      price: 7999,
+      status: "ACTIVE",
+    });
+
+    expect(prisma.product.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "product-id" },
+        data: { name: "Sample product", price: 7999, status: "active" },
+      })
+    );
+    expect(updatedProduct.slug).toBe("custom-existing-slug");
+  });
+
   test("creates a product with the submitted compare-at price", async () => {
     prisma.product.findFirst.mockResolvedValue(null);
     prisma.product.findUnique.mockResolvedValue(null);

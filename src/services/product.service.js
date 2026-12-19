@@ -38,6 +38,16 @@ const KNOWN_FABRICS = [
   "Tulle",
 ];
 
+const PRODUCT_STATUSES = new Set(["active", "draft", "archived"]);
+
+function normalizeProductStatus(status) {
+  const normalized = String(status).toLowerCase();
+  if (!PRODUCT_STATUSES.has(normalized)) {
+    throw new AppError("Invalid product status", 400);
+  }
+  return normalized;
+}
+
 function formatPrice(value) {
   try {
     return value.toLocaleString("en-PK");
@@ -207,6 +217,7 @@ function mapProductAttributes(product) {
   const sizes = normalizeStringArray(product.sizes);
   return {
     ...product,
+    status: typeof product.status === "string" ? product.status.toLowerCase() : product.status,
     sizes: sizes.length > 0 ? sizes : ["XS", "S", "M", "L", "XL", "Custom"],
     careInstructions: normalizeStringArray(product.careInstructions),
     descriptionSections: normalizeDescriptionSections(product.descriptionSections),
@@ -298,7 +309,12 @@ exports.getAllProducts = async (query) => {
     ];
   }
   if (categoryId) where.categoryId = categoryId;
-  if (status) where.status = status;
+  if (status) {
+    where.status = {
+      equals: normalizeProductStatus(status),
+      mode: "insensitive",
+    };
+  }
   if (isFeatured !== undefined) where.isFeatured = isFeatured === "true";
   if (isNewArrival !== undefined) where.isNewArrival = isNewArrival === "true";
   if (isBestSeller !== undefined) where.isBestSeller = isBestSeller === "true";
@@ -327,12 +343,12 @@ exports.getAllProducts = async (query) => {
 };
 
 exports.getProductFacets = async (query) => {
-  const requestedStatus = query.status ? String(query.status).toUpperCase() : "ACTIVE";
-  const status = ["ACTIVE", "DRAFT", "ARCHIVED"].includes(requestedStatus) ? requestedStatus : "ACTIVE";
+  const requestedStatus = query.status ? String(query.status).toLowerCase() : "active";
+  const status = PRODUCT_STATUSES.has(requestedStatus) ? requestedStatus : "active";
 
   const [products, categories] = await Promise.all([
     prisma.product.findMany({
-      where: { status },
+      where: { status: { equals: status, mode: "insensitive" } },
       select: {
         price: true,
         compareAtPrice: true,
@@ -444,7 +460,7 @@ exports.createProduct = async (data, file) => {
     sku,
     barcode: data.barcode || null,
     weight: data.weight ? parseFloat(data.weight) : undefined,
-    status: data.status ? (data.status === "active" ? "ACTIVE" : data.status === "draft" ? "DRAFT" : data.status === "archived" ? "ARCHIVED" : data.status.toUpperCase()) : "ACTIVE",
+    status: normalizeProductStatus(data.status || "active"),
     isFeatured: data.isFeatured === "true" || data.isFeatured === true,
     isNewArrival: data.isNewArrival === "true" || data.isNewArrival === true,
     isBestSeller: data.isBestSeller === "true" || data.isBestSeller === true,
@@ -482,7 +498,8 @@ exports.updateProduct = async (id, data, file) => {
   const existing = await prisma.product.findUnique({ where: { id } });
   if (!existing) throw new AppError("Product not found", 404);
 
-  const nextSlug = data.name ? slugify(data.name) : existing.slug;
+  const nameChanged = Boolean(data.name && data.name !== existing.name);
+  const nextSlug = nameChanged ? slugify(data.name) : existing.slug;
   const nextSku = data.sku || existing.sku;
   throwFirstDuplicate(
     await findDuplicateFields({
@@ -494,7 +511,10 @@ exports.updateProduct = async (id, data, file) => {
   );
 
   const updateData = {};
-  if (data.name) { updateData.name = data.name; updateData.slug = slugify(data.name); }
+  if (data.name) {
+    updateData.name = data.name;
+    if (nameChanged) updateData.slug = nextSlug;
+  }
   if (data.description !== undefined) updateData.description = data.description;
   if (data.shortDescription !== undefined) updateData.shortDescription = data.shortDescription;
   if (data.price !== undefined) {
@@ -513,9 +533,7 @@ exports.updateProduct = async (id, data, file) => {
   if (data.sku) updateData.sku = data.sku;
   if (data.barcode !== undefined) updateData.barcode = data.barcode || null;
   if (data.weight !== undefined) updateData.weight = parseFloat(data.weight);
-  if (data.status) {
-    updateData.status = data.status === "active" ? "ACTIVE" : data.status === "draft" ? "DRAFT" : data.status === "archived" ? "ARCHIVED" : data.status.toUpperCase();
-  }
+  if (data.status) updateData.status = normalizeProductStatus(data.status);
   if (data.isFeatured !== undefined) updateData.isFeatured = data.isFeatured === "true" || data.isFeatured === true;
   if (data.isNewArrival !== undefined) updateData.isNewArrival = data.isNewArrival === "true" || data.isNewArrival === true;
   if (data.isBestSeller !== undefined) updateData.isBestSeller = data.isBestSeller === "true" || data.isBestSeller === true;

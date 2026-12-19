@@ -48,12 +48,6 @@ enum MetaConversionStatus {
   FAILED
 }
 
-enum ProductStatus {
-  ACTIVE
-  DRAFT
-  ARCHIVED
-}
-
 enum PaymentMethod {
   COD
   CARD
@@ -118,15 +112,15 @@ model Product {
   slug            String      @unique
   description     String?
   shortDescription String?
-  price           Decimal @db.Decimal(10, 2)
-  compareAtPrice  Decimal? @db.Decimal(10, 2)
-  costPrice       Decimal? @db.Decimal(10, 2)
+  price           Float   @db.DoublePrecision
+  compareAtPrice  Float?  @db.DoublePrecision
+  costPrice       Float?  @db.DoublePrecision
   stock           Int         @default(0)
   lowStockThreshold Int      @default(5)
   sku             String      @unique
   barcode         String?   @unique
   weight          Float?
-  status          ProductStatus @default(ACTIVE)
+  status          String        @default("active")
   isFeatured      Boolean     @default(false)
   isNewArrival    Boolean     @default(false)
   isBestSeller    Boolean     @default(false)
