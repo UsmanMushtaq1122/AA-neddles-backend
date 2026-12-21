@@ -268,21 +268,21 @@ const mapProduct = (product) => {
     categoryLabel = product.category.slug || product.category.name || "Pret";
   }
 
-  const parsedPrice = Number(product.price);
-  const productPrice = Number.isFinite(parsedPrice) ? parsedPrice : 0;
-  const parsedCompareAtPrice =
-    product.compareAtPrice == null ? null : Number(product.compareAtPrice);
+  const productPrice = Number(product.price) || 0;
   const productCompareAt =
-    Number.isFinite(parsedCompareAtPrice) ? parsedCompareAtPrice : null;
+    product.compareAtPrice !== null && product.compareAtPrice !== undefined
+      ? Number(product.compareAtPrice)
+      : null;
   const parsedCostPrice = product.costPrice == null ? null : Number(product.costPrice);
   const productCostPrice = Number.isFinite(parsedCostPrice) ? parsedCostPrice : null;
   const salePrice =
     productCompareAt !== null && productCompareAt > productPrice ? productPrice : null;
+  const displayPrice = productPrice;
 
   return {
     ...productAttributes,
     title,
-    price: productPrice,
+    price: displayPrice,
     compareAtPrice: productCompareAt,
     costPrice: productCostPrice,
     salePrice,
